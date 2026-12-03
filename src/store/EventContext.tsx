@@ -33,6 +33,7 @@ import {
 
 const STORAGE_KEY = 'noite_autografos_snapshot_v1';
 const CHANNEL_NAME = 'noite_autografos_realtime_local';
+const TOTEM_STORAGE_KEY = 'noite_autografos_totem_mode';
 
 export type ConnectionMode = 'supabase_live' | 'supabase_polling' | 'local_sync';
 
@@ -42,6 +43,8 @@ interface EventContextValue {
   nowMs: number;
   connectionMode: ConnectionMode;
   isSupabase: boolean;
+  totemMode: boolean;
+  setTotemMode: (enabled: boolean) => void;
   refreshNow: () => Promise<void>;
   checkInOrRegister: (input: {
     studentId?: string;
@@ -125,6 +128,26 @@ export const EventProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>(
     isSupabaseConfigured ? 'supabase_polling' : 'local_sync'
   );
+  const [totemMode, setTotemModeState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(TOTEM_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const setTotemMode = useCallback((enabled: boolean) => {
+    setTotemModeState(enabled);
+    try {
+      if (enabled) {
+        localStorage.setItem(TOTEM_STORAGE_KEY, '1');
+      } else {
+        localStorage.removeItem(TOTEM_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const bcRef = useRef<BroadcastChannel | null>(null);
   const snapshotRef = useRef<EventSnapshot>(snapshot);
@@ -727,6 +750,8 @@ export const EventProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       nowMs,
       connectionMode,
       isSupabase: isSupabaseConfigured,
+      totemMode,
+      setTotemMode,
       refreshNow: fetchSupabaseSnapshot,
       checkInOrRegister,
       startEventGlobal,
@@ -752,6 +777,8 @@ export const EventProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       loading,
       nowMs,
       connectionMode,
+      totemMode,
+      setTotemMode,
       fetchSupabaseSnapshot,
       checkInOrRegister,
       startEventGlobal,

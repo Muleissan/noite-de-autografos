@@ -5,7 +5,7 @@ import { useEvent } from '../store/EventContext';
 
 export const Navbar: React.FC = () => {
   const location = useLocation();
-  const { snapshot, connectionMode } = useEvent();
+  const { snapshot, connectionMode, totemMode } = useEvent();
 
   // Oculta navbar nas TVs de sala e no cartão individual do QR code para manter tela 100% limpa
   if (location.pathname.startsWith('/sala/') && !location.pathname.endsWith('/controle')) {
@@ -29,32 +29,35 @@ export const Navbar: React.FC = () => {
           <div className="w-9 h-9 rounded-xl bg-navy-900 text-gold-400 flex items-center justify-center shadow-apple group-hover:scale-105 transition">
             <Sparkles className="w-4 h-4" />
           </div>
-          <div className="leading-tight hidden sm:block">
+          <div className={`leading-tight ${totemMode ? 'block' : 'hidden sm:block'}`}>
             <p className="text-sm font-bold text-navy-900 tracking-tight">{snapshot.settings.event_name}</p>
             <p className="text-[11px] text-obsidian/55 font-medium">{snapshot.settings.event_subtitle}</p>
           </div>
         </Link>
 
-        <nav className="flex items-center gap-1 overflow-x-auto py-1">
-          {navItems.map(({ to, label, icon: Icon }) => {
-            const active =
-              to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
-            return (
-              <Link
-                key={to}
-                to={to}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition ${
-                  active
-                    ? 'bg-navy-900 text-white shadow-apple'
-                    : 'text-obsidian/70 hover:text-navy-900 hover:bg-navy-900/5'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${active ? 'text-gold-400' : ''}`} />
-                <span>{label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        {/* No Modo Totem, remove totalmente as abas da equipe para os pais focarem apenas no check-in */}
+        {!totemMode && (
+          <nav className="flex items-center gap-1 overflow-x-auto py-1">
+            {navItems.map(({ to, label, icon: Icon }) => {
+              const active =
+                to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition ${
+                    active
+                      ? 'bg-navy-900 text-white shadow-apple'
+                      : 'text-obsidian/70 hover:text-navy-900 hover:bg-navy-900/5'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? 'text-gold-400' : ''}`} />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         <div className="hidden md:flex items-center gap-2 shrink-0">
           <span

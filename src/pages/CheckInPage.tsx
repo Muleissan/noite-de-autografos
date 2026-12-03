@@ -11,15 +11,17 @@ import {
   Layers,
   X,
   AlertCircle,
+  Lock,
 } from 'lucide-react';
 import { useEvent } from '../store/EventContext';
 import { searchStudentsFuzzy } from '../lib/allocation';
 import type { Student } from '../types/event';
 import { StudentTicketCard } from '../components/StudentTicketCard';
+import { PinModal } from '../components/PinModal';
 import { useToast } from '../components/ToastProvider';
 
 export const CheckInPage: React.FC = () => {
-  const { snapshot, nowMs, checkInOrRegister } = useEvent();
+  const { snapshot, nowMs, checkInOrRegister, totemMode, setTotemMode } = useEvent();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -30,7 +32,7 @@ export const CheckInPage: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [newClass, setNewClass] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [totemMode, setTotemMode] = useState(false);
+  const [showExitTotemPin, setShowExitTotemPin] = useState(false);
   const [autoResetCountdown, setAutoResetCountdown] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -167,21 +169,22 @@ export const CheckInPage: React.FC = () => {
             mesa.
           </p>
 
-          {/* Toggle discreto de Modo Totem para tablets na entrada */}
-          <div className="mt-5 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setTotemMode((v) => !v)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium transition border ${
-                totemMode
-                  ? 'bg-gold-500 text-navy-950 border-gold-400 font-semibold shadow-gold'
-                  : 'bg-white/5 text-white/70 border-white/15 hover:bg-white/10'
-              }`}
-            >
-              <MonitorSmartphone className="w-3.5 h-3.5" />
-              <span>{totemMode ? 'Modo Totem Ativo (limpa tela sozinho)' : 'Ativar Modo Totem (Recepção)'}</span>
-            </button>
-          </div>
+          {/* Botão de ativação do Modo Totem (só aparece quando NÃO está no Modo Totem) */}
+          {!totemMode && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setTotemMode(true);
+                  showToast('Modo Totem ativado! Abas da equipe ocultadas.');
+                }}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium transition border bg-white/5 text-white/75 border-white/15 hover:bg-white/10"
+              >
+                <MonitorSmartphone className="w-3.5 h-3.5 text-gold-400" />
+                <span>Ativar Modo Totem (Recepção)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -512,7 +515,35 @@ export const CheckInPage: React.FC = () => {
             )}
           </div>
         )}
+
+        {/* Saída discreta do Modo Totem protegida por PIN da equipe */}
+        {totemMode && (
+          <div className="pt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setShowExitTotemPin(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium text-obsidian/35 hover:text-obsidian/70 hover:bg-navy-900/5 transition"
+            >
+              <Lock className="w-3 h-3" />
+              <span>Sair do Modo Totem</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {showExitTotemPin && (
+        <PinModal
+          title="Sair do Modo Totem"
+          subtitle="Digite o PIN da equipe para desbloquear o menu de navegação."
+          expectedPins={[snapshot.settings.teacher_pin, snapshot.settings.admin_pin]}
+          onSuccess={() => {
+            setTotemMode(false);
+            setShowExitTotemPin(false);
+            showToast('Modo Totem desativado.', 'info');
+          }}
+          onCancel={() => setShowExitTotemPin(false)}
+        />
+      )}
     </div>
   );
 };
