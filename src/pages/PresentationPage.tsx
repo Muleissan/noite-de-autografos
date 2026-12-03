@@ -699,10 +699,10 @@ export const PresentationPage: React.FC = () => {
                       <strong>TVs & Professores:</strong> Menu Salas (<code>/salas</code>)
                     </div>
                     <div>
-                      <strong>PIN Professor padrão:</strong> <code className="text-gold-300">1234</code>
+                      <strong>Acesso Professores:</strong> Protegido por PIN da equipe
                     </div>
                     <div>
-                      <strong>PIN Admin padrão:</strong> <code className="text-gold-300">2026</code>
+                      <strong>Acesso Administração:</strong> Protegido por PIN da coordenação
                     </div>
                   </div>
                 </div>

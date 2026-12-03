@@ -247,7 +247,6 @@ export const AdminPage: React.FC = () => {
         title="Administração do Evento"
         subtitle="Digite o PIN administrativo para acessar configurações, Start Global e reversão de erros."
         expectedPins={[snapshot.settings.admin_pin]}
-        hint={`PIN padrão Admin: ${snapshot.settings.admin_pin}`}
         onSuccess={() => {
           sessionStorage.setItem(ADMIN_AUTH_KEY, '1');
           setAuthed(true);

@@ -44,6 +44,7 @@ function getTvGridStyle(tableCount: number): { cols: number; rows: number } {
 }
 
 function getSeatGridCols(seatCount: number, dense: boolean): number {
+  if (seatCount <= 1) return 1;
   if (seatCount <= 2) return dense ? 1 : 2;
   if (seatCount <= 4) return 2;
   if (seatCount <= 6) return dense ? 2 : 3;
@@ -517,7 +518,6 @@ export const RoomDisplayPage: React.FC = () => {
           title="Modo Professor"
           subtitle="Digite o PIN da equipe para liberar os controles nesta tela."
           expectedPins={[snapshot.settings.teacher_pin, snapshot.settings.admin_pin]}
-          hint={`PIN padrão Professor: ${snapshot.settings.teacher_pin}`}
           onSuccess={() => {
             sessionStorage.setItem(TEACHER_AUTH_KEY, '1');
             setControlsUnlocked(true);

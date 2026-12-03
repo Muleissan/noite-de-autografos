@@ -68,7 +68,6 @@ export const TeacherControlPage: React.FC = () => {
         title="Controle do Professor"
         subtitle="Acesse o painel da sala para confirmar alunos sentados e controlar os timers."
         expectedPins={[snapshot.settings.teacher_pin, snapshot.settings.admin_pin]}
-        hint={`PIN padrão Professor: ${snapshot.settings.teacher_pin}`}
         onSuccess={() => {
           sessionStorage.setItem(TEACHER_AUTH_KEY, '1');
           setAuthed(true);
