@@ -14,7 +14,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { useEvent } from '../store/EventContext';
-import { searchStudentsFuzzy } from '../lib/allocation';
+import { isUnifiedPriorityMode, searchStudentsFuzzy } from '../lib/allocation';
 import type { Student } from '../types/event';
 import { StudentTicketCard } from '../components/StudentTicketCard';
 import { PinModal } from '../components/PinModal';
@@ -28,6 +28,9 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
   const { snapshot, nowMs, checkInOrRegister, totemMode, setTotemMode } = useEvent();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const unified = isUnifiedPriorityMode(snapshot.settings);
+  const unifiedRoomName =
+    snapshot.rooms.find((r) => r.floor === 'lower' && r.active)?.name ?? 'Pátio';
 
   const [query, setQuery] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
@@ -151,7 +154,11 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
       setShowRegisterForm(false);
       setNewName('');
       setNewClass('');
-      showToast(`Aluno cadastrado e alocado no Andar Superior!`);
+      showToast(
+        unified
+          ? `Aluno cadastrado e alocado no ${unifiedRoomName}!`
+          : `Aluno cadastrado e alocado no Andar Superior!`
+      );
       if (mobileSelfCheckIn) {
         navigate(`/a/${res.student.code}`);
         return;
@@ -278,12 +285,18 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
               </div>
               <div className="text-sm">
                 <p className="font-semibold text-navy-900">
-                  {confirmCandidate.pre_confirmed
+                  {unified
+                    ? confirmCandidate.pre_confirmed
+                      ? `Presença confirmada previamente → ${unifiedRoomName} (com prioridade na fila)`
+                      : `Cadastro no dia → ${unifiedRoomName} (ordem de chegada)`
+                    : confirmCandidate.pre_confirmed
                     ? 'Presença confirmada previamente → Andar Inferior'
                     : 'Cadastro no dia → Andar Superior'}
                 </p>
                 <p className="text-xs text-obsidian/65 mt-0.5">
-                  Ao confirmar, o sistema reserva automaticamente a melhor mesa disponível ou a fila de menor espera.
+                  {unified
+                    ? `Ao confirmar, o aluno ocupa a próxima mesa livre do ${unifiedRoomName} ou entra na fila de espera com prioridade.`
+                    : 'Ao confirmar, o sistema reserva automaticamente a melhor mesa disponível ou a fila de menor espera.'}
                 </p>
               </div>
             </div>
@@ -318,7 +331,16 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
                 </span>
                 <h2 className="text-2xl font-bold text-navy-900 mt-1">Registrar aluno na hora</h2>
                 <p className="text-xs text-obsidian/65 mt-1">
-                  Alunos cadastrados no dia são alocados automaticamente nas mesas do <strong>Andar Superior</strong>.
+                  {unified ? (
+                    <>
+                      Todos os alunos serão atendidos no <strong>{unifiedRoomName}</strong> por ordem de chegada. Caso
+                      haja fila, alunos com presença confirmada previamente têm prioridade.
+                    </>
+                  ) : (
+                    <>
+                      Alunos cadastrados no dia são alocados automaticamente nas mesas do <strong>Andar Superior</strong>.
+                    </>
+                  )}
                 </p>
               </div>
               <button
@@ -456,12 +478,12 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
                               <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-obsidian/60">
                                 {student.class_name && <span>{student.class_name}</span>}
                                 {student.pre_confirmed ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-navy-900/8 text-navy-900 font-medium">
-                                    Lista Confirmada • Andar Inferior
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-gold-500/15 text-navy-900 font-semibold">
+                                    {unified ? `Confirmado • ★ Prioridade (${unifiedRoomName})` : 'Lista Confirmada • Andar Inferior'}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface text-obsidian/70 font-medium">
-                                    Cadastro no Dia • Andar Superior
+                                    {unified ? `Cadastro no Dia • ${unifiedRoomName}` : 'Cadastro no Dia • Andar Superior'}
                                   </span>
                                 )}
                               </div>
@@ -515,18 +537,36 @@ export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = fa
                     Presença Confirmada
                   </p>
                   <p className="text-xs text-obsidian/65 mt-1.5 leading-relaxed">
-                    Busque o nome do seu filho — mesmo com pequenos erros de digitação, nós encontramos para você e
-                    alocamos no <strong>Andar Inferior</strong>.
+                    {unified ? (
+                      <>
+                        Busque o nome do seu filho — mesmo com pequenos erros de digitação, nós encontramos e garantimos{' '}
+                        <strong>prioridade na fila do {unifiedRoomName}</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Busque o nome do seu filho — mesmo com pequenos erros de digitação, nós encontramos para você e
+                        alocamos no <strong>Andar Inferior</strong>.
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-surface p-4 border border-navy-900/5">
                   <p className="text-xs font-bold uppercase tracking-wider text-navy-900 flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-navy-900" />
-                    Chegou sem reserva ou perdeu o QR?
+                    Chegou sem reserva ou perdeu o cartão?
                   </p>
                   <p className="text-xs text-obsidian/65 mt-1.5 leading-relaxed">
-                    Cadastre na hora para o <strong>Andar Superior</strong>, ou digite o nome já registrado para abrir o
-                    QR Code novamente.
+                    {unified ? (
+                      <>
+                        Cadastre na hora para o <strong>{unifiedRoomName}</strong> por ordem de chegada, ou digite um
+                        nome já registrado para ver o status e a fila novamente.
+                      </>
+                    ) : (
+                      <>
+                        Cadastre na hora para o <strong>Andar Superior</strong>, ou digite o nome já registrado para
+                        abrir o QR Code novamente.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>

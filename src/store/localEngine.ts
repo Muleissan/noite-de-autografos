@@ -1,4 +1,11 @@
-import { findBestAllocation, floorLabel, generateShortCode } from '../lib/allocation';
+import {
+  findBestAllocation,
+  floorLabel,
+  generateShortCode,
+  getUnifiedWaitingQueue,
+  isUnifiedPriorityMode,
+  sortWaitingQueue,
+} from '../lib/allocation';
 import type {
   AuditLog,
   EventSettings,
@@ -87,10 +94,13 @@ export function engineCheckInOrRegister(
     students.push(target);
   }
 
-  const floor: FloorType = input.forceFloor ?? (target.pre_confirmed ? 'lower' : 'upper');
+  const unified = isUnifiedPriorityMode(snap.settings);
+  const floor: FloorType = input.forceFloor ?? (unified ? 'lower' : target.pre_confirmed ? 'lower' : 'upper');
   const alloc = findBestAllocation(floor, snap.rooms, snap.tables, students, snap.settings, nowMs);
   if (!alloc) {
-    throw new Error(`Não há mesas ativas configuradas no ${floorLabel(floor)}.`);
+    throw new Error(
+      unified ? 'Não há mesas ativas configuradas no Pátio.' : `Não há mesas ativas configuradas no ${floorLabel(floor)}.`
+    );
   }
 
   if (alloc.seatNumber !== null) {
@@ -104,6 +114,25 @@ export function engineCheckInOrRegister(
       queue_order: null,
       checked_in_at: now,
       called_at: nextStatus === 'called' ? now : null,
+      seated_at: null,
+      ends_at: null,
+      duration_seconds: snap.settings.session_duration_minutes * 60,
+      updated_at: now,
+    };
+  } else if (unified) {
+    const maxQueue = students
+      .filter((s) => s.status === 'waiting')
+      .reduce((max, s) => Math.max(max, s.queue_order ?? 0), 0);
+
+    target = {
+      ...target,
+      target_floor: floor,
+      status: 'waiting',
+      table_id: null,
+      seat_number: null,
+      queue_order: maxQueue + 100,
+      checked_in_at: now,
+      called_at: null,
       seated_at: null,
       ends_at: null,
       duration_seconds: snap.settings.session_duration_minutes * 60,
@@ -133,7 +162,9 @@ export function engineCheckInOrRegister(
   students = students.map((s) => (s.id === target.id ? target : s));
   const auditLogs = appendLog(snap.auditLogs, {
     action: 'checkin',
-    summary: `Check-in de ${target.name} (${floorLabel(floor)})`,
+    summary: unified
+      ? `Check-in de ${target.name} (Pátio${target.pre_confirmed ? ' • Prioridade' : ''})`
+      : `Check-in de ${target.name} (${floorLabel(floor)})`,
     actor,
     student_id: target.id,
     reversible: true,
@@ -263,11 +294,18 @@ export function engineFinishSession(snap: EventSnapshot, studentId: string, acto
   if (!target) return snap;
   const now = new Date().toISOString();
 
+  const unified = isUnifiedPriorityMode(snap.settings);
   const nextWaiting =
     target.table_id && target.seat_number
-      ? snap.students
-          .filter((s) => s.table_id === target.table_id && s.status === 'waiting')
-          .sort((a, b) => (a.queue_order ?? 0) - (b.queue_order ?? 0))[0] ?? null
+      ? unified
+        ? getUnifiedWaitingQueue(
+            snap.students.filter((s) => s.status === 'waiting' && (s.table_id === null || s.table_id === target.table_id)),
+            snap.settings
+          )[0] ?? null
+        : sortWaitingQueue(
+            snap.students.filter((s) => s.table_id === target.table_id && s.status === 'waiting'),
+            snap.settings
+          )[0] ?? null
       : null;
 
   const students = snap.students.map((s) => {
@@ -283,6 +321,7 @@ export function engineFinishSession(snap: EventSnapshot, studentId: string, acto
       return {
         ...s,
         status: 'called' as const,
+        table_id: target.table_id,
         seat_number: target.seat_number,
         queue_order: null,
         called_at: now,
@@ -364,18 +403,26 @@ export function engineSkipCalled(snap: EventSnapshot, studentId: string, actor =
   if (!target || !target.table_id) return snap;
   const now = new Date().toISOString();
 
-  const tableWaiting = snap.students
-    .filter((s) => s.table_id === target.table_id && s.status === 'waiting')
-    .sort((a, b) => (a.queue_order ?? 0) - (b.queue_order ?? 0));
+  const unified = isUnifiedPriorityMode(snap.settings);
+  const poolWaiting = unified
+    ? getUnifiedWaitingQueue(
+        snap.students.filter((s) => s.status === 'waiting' && s.id !== target.id),
+        snap.settings
+      )
+    : sortWaitingQueue(
+        snap.students.filter((s) => s.table_id === target.table_id && s.status === 'waiting'),
+        snap.settings
+      );
 
-  const nextWaiting = tableWaiting[0] ?? null;
-  const maxQueue = tableWaiting.reduce((m, s) => Math.max(m, s.queue_order ?? 0), 0);
+  const nextWaiting = poolWaiting[0] ?? null;
+  const maxQueue = poolWaiting.reduce((m, s) => Math.max(m, s.queue_order ?? 0), 0);
 
   const students = snap.students.map((s) => {
     if (s.id === target.id) {
       return {
         ...s,
         status: 'waiting' as const,
+        table_id: unified ? null : s.table_id,
         seat_number: null,
         queue_order: maxQueue + 100,
         called_at: null,
@@ -386,6 +433,7 @@ export function engineSkipCalled(snap: EventSnapshot, studentId: string, actor =
       return {
         ...s,
         status: 'called' as const,
+        table_id: target.table_id,
         seat_number: target.seat_number,
         queue_order: null,
         called_at: now,
@@ -484,8 +532,12 @@ export function engineMoveStudent(
       updated_at: now,
     };
   } else {
-    const queueOnDest = snap.students.filter(
-      (s) => s.id !== target.id && s.table_id === destTableId && s.status === 'waiting'
+    const unified = isUnifiedPriorityMode(snap.settings);
+    const usePoolQueue = unified && !options.tableId;
+    const queueOnDest = snap.students.filter((s) =>
+      usePoolQueue
+        ? s.id !== target.id && s.status === 'waiting'
+        : s.id !== target.id && s.table_id === destTableId && s.status === 'waiting'
     );
     const minQ = queueOnDest.reduce((m, s) => Math.min(m, s.queue_order ?? 100), 100);
     const maxQ = queueOnDest.reduce((m, s) => Math.max(m, s.queue_order ?? 0), 0);
@@ -493,8 +545,9 @@ export function engineMoveStudent(
     updated = {
       ...target,
       target_floor: destFloor,
+      priority_boost: options.prioritizeQueue ? true : target.priority_boost ?? false,
       status: 'waiting',
-      table_id: destTableId,
+      table_id: usePoolQueue ? null : destTableId,
       seat_number: null,
       queue_order: options.prioritizeQueue ? minQ - 50 : maxQ + 100,
       checked_in_at: target.checked_in_at ?? now,

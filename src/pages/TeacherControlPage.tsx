@@ -11,9 +11,10 @@ import {
   Sparkles,
   BellRing,
   Clock,
+  Star,
 } from 'lucide-react';
 import { useEvent } from '../store/EventContext';
-import { floorLabel } from '../lib/allocation';
+import { floorLabel, getUnifiedWaitingQueue, isUnifiedPriorityMode } from '../lib/allocation';
 import { getRemainingSeconds } from '../lib/time';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { PinModal } from '../components/PinModal';
@@ -30,6 +31,12 @@ export const TeacherControlPage: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const room = snapshot.rooms.find((r) => r.id === roomId) ?? null;
+  const unified = isUnifiedPriorityMode(snapshot.settings);
+  const useUnifiedQueue = Boolean(unified && room?.floor === 'lower');
+  const unifiedQueue = useMemo(
+    () => (useUnifiedQueue ? getUnifiedWaitingQueue(snapshot.students, snapshot.settings) : []),
+    [useUnifiedQueue, snapshot.students, snapshot.settings]
+  );
 
   const roomTables = useMemo(
     () =>
@@ -200,6 +207,53 @@ export const TeacherControlPage: React.FC = () => {
             );
           })}
         </div>
+      )}
+
+      {/* Fila Única do Pátio (no modo unificado) */}
+      {useUnifiedQueue && (
+        <section className="bg-white rounded-3xl p-5 shadow-apple border border-navy-900/10 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-navy-900">Fila Única do {room.name}</h2>
+              <p className="text-xs text-obsidian/60">
+                Ao dispensar qualquer mesa, o 1º aluno abaixo é chamado automaticamente (confirmados têm prioridade).
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-surface text-xs font-bold text-navy-900 tabular-nums">
+              {unifiedQueue.length} aguardando
+            </span>
+          </div>
+
+          {unifiedQueue.length === 0 ? (
+            <p className="text-xs text-obsidian/50">Nenhum aluno na fila de espera neste momento.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+              {unifiedQueue.map((q, idx) => (
+                <div
+                  key={q.id}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl text-xs border ${
+                    idx === 0
+                      ? 'bg-gold-500/15 border-gold-500/40 font-semibold text-navy-900'
+                      : 'bg-surface border-transparent text-obsidian/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-gold-600 tabular-nums">{idx + 1}º</span>
+                    <span className="truncate font-semibold text-navy-900">{q.name}</span>
+                  </div>
+                  {(q.pre_confirmed || q.priority_boost) ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gold-500/20 text-navy-900 text-[10px] font-bold shrink-0">
+                      <Star className="w-2.5 h-2.5 text-gold-600 fill-current" />
+                      <span>Prioridade</span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-obsidian/55 shrink-0">Chegada</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Controle detalhado por Mesa */}

@@ -32,6 +32,44 @@ export function floorShortLabel(floor: FloorType): string {
   return floor === 'lower' ? 'Inferior (Confirmados)' : 'Superior (Cadastro no Dia)';
 }
 
+export function isUnifiedPriorityMode(settings: EventSettings): boolean {
+  return settings.operation_mode === 'unified_priority';
+}
+
+/**
+ * Ordena a fila de espera respeitando a política de prioridade do modo atual:
+ * - Modo Pátio Único: priority_boost > pre_confirmed (confirmados primeiro) > ordem de chegada
+ * - Modo 2 Andares: priority_boost > ordem de chegada
+ */
+export function sortWaitingQueue(waiting: Student[], settings: EventSettings): Student[] {
+  const unified = isUnifiedPriorityMode(settings);
+  return [...waiting].sort((a, b) => {
+    const boostDiff = (b.priority_boost ? 1 : 0) - (a.priority_boost ? 1 : 0);
+    if (boostDiff !== 0) return boostDiff;
+    if (unified) {
+      const preDiff = (b.pre_confirmed ? 1 : 0) - (a.pre_confirmed ? 1 : 0);
+      if (preDiff !== 0) return preDiff;
+    }
+    const qDiff = (a.queue_order ?? Number.MAX_SAFE_INTEGER) - (b.queue_order ?? Number.MAX_SAFE_INTEGER);
+    if (qDiff !== 0) return qDiff;
+    return (a.checked_in_at || '').localeCompare(b.checked_in_at || '');
+  });
+}
+
+export function getUnifiedActiveTables(rooms: Room[], tables: EventTable[]): EventTable[] {
+  const lowerRoomIds = new Set(rooms.filter((r) => r.floor === 'lower' && r.active).map((r) => r.id));
+  return tables
+    .filter((t) => t.active && lowerRoomIds.has(t.room_id))
+    .sort((a, b) => a.display_order - b.display_order);
+}
+
+export function getUnifiedWaitingQueue(students: Student[], settings: EventSettings): Student[] {
+  return sortWaitingQueue(
+    students.filter((s) => s.status === 'waiting'),
+    settings
+  );
+}
+
 export interface StudentSearchMatch {
   student: Student;
   score: number;
@@ -161,6 +199,42 @@ export function estimateNewArrivalWaitSeconds(
 }
 
 /**
+ * Simulação exata (Min-Heap) do tempo de espera para um NOVO aluno no Pátio Único,
+ * considerando todas as cadeiras ativas do Pátio em paralelo e a prioridade do novo aluno.
+ */
+export function estimateUnifiedNewArrivalWaitSeconds(
+  rooms: Room[],
+  tables: EventTable[],
+  students: Student[],
+  settings: EventSettings,
+  nowMs: number,
+  isPreConfirmed: boolean
+): number {
+  const poolTables = getUnifiedActiveTables(rooms, tables);
+  if (poolTables.length === 0) return 0;
+
+  const sessionSecs = settings.session_duration_minutes * 60;
+  const slots = poolTables.flatMap((t) => buildTableSeatTimers(t, students, settings, nowMs));
+  if (slots.length === 0) return 0;
+
+  const queue = getUnifiedWaitingQueue(students, settings);
+  // Se o novo aluno é confirmado, só espera quem já tem priority_boost ou já é confirmado na fila!
+  const aheadCount = isPreConfirmed
+    ? queue.filter((s) => s.priority_boost || s.pre_confirmed).length
+    : queue.length;
+
+  for (let i = 0; i < aheadCount; i++) {
+    let minIdx = 0;
+    for (let j = 1; j < slots.length; j++) {
+      if (slots[j] < slots[minIdx]) minIdx = j;
+    }
+    slots[minIdx] += sessionSecs;
+  }
+
+  return Math.min(...slots);
+}
+
+/**
  * Calcula a estimativa exata de espera e posição na fila para um aluno específico.
  */
 export function estimateStudentWait(
@@ -168,7 +242,8 @@ export function estimateStudentWait(
   tables: EventTable[],
   students: Student[],
   settings: EventSettings,
-  nowMs: number
+  nowMs: number,
+  rooms?: Room[]
 ): WaitEstimate {
   const beforeEventStart = settings.event_status === 'pre_start';
 
@@ -180,8 +255,45 @@ export function estimateStudentWait(
     };
   }
 
-  if (student.status !== 'waiting' || !student.table_id) {
+  if (student.status !== 'waiting') {
     return { waitSeconds: 0, queuePosition: null, beforeEventStart };
+  }
+
+  const sessionSecs = settings.session_duration_minutes * 60;
+
+  // Modo Pátio Único com Prioridade (ou aluno na fila geral sem mesa fixa)
+  if (isUnifiedPriorityMode(settings) || !student.table_id) {
+    const poolTables = rooms
+      ? getUnifiedActiveTables(rooms, tables)
+      : tables.filter((t) => t.active);
+
+    if (poolTables.length === 0) {
+      return { waitSeconds: 0, queuePosition: 1, beforeEventStart, isUnifiedQueue: true };
+    }
+
+    const slots = poolTables.flatMap((t) => buildTableSeatTimers(t, students, settings, nowMs));
+    const queue = getUnifiedWaitingQueue(students, settings);
+    const posIndex = queue.findIndex((s) => s.id === student.id);
+    const effectivePos = posIndex >= 0 ? posIndex : queue.length;
+    const aheadList = queue.slice(0, effectivePos);
+    const priorityAheadCount = aheadList.filter((s) => s.pre_confirmed || s.priority_boost).length;
+
+    for (let i = 0; i < effectivePos; i++) {
+      let minIdx = 0;
+      for (let j = 1; j < slots.length; j++) {
+        if (slots[j] < slots[minIdx]) minIdx = j;
+      }
+      slots[minIdx] += sessionSecs;
+    }
+
+    const waitSeconds = slots.length > 0 ? Math.min(...slots) : 0;
+    return {
+      waitSeconds,
+      queuePosition: effectivePos + 1,
+      beforeEventStart,
+      priorityAheadCount,
+      isUnifiedQueue: true,
+    };
   }
 
   const table = tables.find((t) => t.id === student.table_id);
@@ -189,12 +301,12 @@ export function estimateStudentWait(
     return { waitSeconds: 0, queuePosition: 1, beforeEventStart };
   }
 
-  const sessionSecs = settings.session_duration_minutes * 60;
   const slots = buildTableSeatTimers(table, students, settings, nowMs);
 
-  const queue = students
-    .filter((s) => s.table_id === table.id && s.status === 'waiting')
-    .sort((a, b) => (a.queue_order ?? 0) - (b.queue_order ?? 0));
+  const queue = sortWaitingQueue(
+    students.filter((s) => s.table_id === table.id && s.status === 'waiting'),
+    settings
+  );
 
   const posIndex = queue.findIndex((s) => s.id === student.id);
   const effectivePos = posIndex >= 0 ? posIndex : queue.length;

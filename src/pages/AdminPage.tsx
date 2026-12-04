@@ -30,11 +30,14 @@ import {
 import { useEvent } from '../store/EventContext';
 import {
   estimateNewArrivalWaitSeconds,
+  estimateUnifiedNewArrivalWaitSeconds,
   floorLabel,
+  getUnifiedWaitingQueue,
+  isUnifiedPriorityMode,
   normalizeText,
 } from '../lib/allocation';
 import { formatTimeShort, formatWaitDuration } from '../lib/time';
-import type { FloorType, Student } from '../types/event';
+import type { FloorType, OperationMode, Student } from '../types/event';
 import { PinModal } from '../components/PinModal';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { StudentTicketCard } from '../components/StudentTicketCard';
@@ -108,9 +111,18 @@ export const AdminPage: React.FC = () => {
   const [cfgDuration, setCfgDuration] = useState(snapshot.settings.session_duration_minutes);
   const [cfgBonus, setCfgBonus] = useState(snapshot.settings.initial_bonus_minutes);
   const [cfgStrategy, setCfgStrategy] = useState(snapshot.settings.allocation_strategy);
+  const [cfgOperationMode, setCfgOperationMode] = useState<OperationMode>(
+    snapshot.settings.operation_mode || 'unified_priority'
+  );
   const [cfgTeacherPin, setCfgTeacherPin] = useState(snapshot.settings.teacher_pin);
   const [cfgAdminPin, setCfgAdminPin] = useState(snapshot.settings.admin_pin);
   const [cfgTotemReset, setCfgTotemReset] = useState(snapshot.settings.totem_auto_reset_seconds);
+
+  const unified = isUnifiedPriorityMode(snapshot.settings);
+  const unifiedQueue = useMemo(
+    () => (unified ? getUnifiedWaitingQueue(snapshot.students, snapshot.settings) : []),
+    [unified, snapshot.students, snapshot.settings]
+  );
 
   // KPIs ao vivo
   const stats = useMemo(() => {
@@ -131,6 +143,13 @@ export const AdminPage: React.FC = () => {
       );
     };
 
+    const unifiedPriorityWait = unified
+      ? estimateUnifiedNewArrivalWaitSeconds(snapshot.rooms, snapshot.tables, snapshot.students, snapshot.settings, nowMs, true)
+      : 0;
+    const unifiedGeneralWait = unified
+      ? estimateUnifiedNewArrivalWaitSeconds(snapshot.rooms, snapshot.tables, snapshot.students, snapshot.settings, nowMs, false)
+      : 0;
+
     return {
       preTotal: preConfirmed.length,
       preArrived: preArrived.length,
@@ -141,8 +160,10 @@ export const AdminPage: React.FC = () => {
       finishedCount: finished.length,
       lowerWait: minWaitByFloor('lower'),
       upperWait: minWaitByFloor('upper'),
+      unifiedPriorityWait,
+      unifiedGeneralWait,
     };
-  }, [snapshot, nowMs]);
+  }, [snapshot, nowMs, unified]);
 
   const filteredStudents = useMemo(() => {
     const q = normalizeText(search);
@@ -421,13 +442,17 @@ export const AdminPage: React.FC = () => {
             {stats.preArrived}
             <span className="text-sm font-medium text-obsidian/45">/{stats.preTotal}</span>
           </p>
-          <p className="text-[11px] text-obsidian/55 mt-0.5">Andar Inferior</p>
+          <p className="text-[11px] text-obsidian/55 mt-0.5">
+            {unified ? '★ Prioridade no Pátio' : 'Andar Inferior'}
+          </p>
         </div>
 
         <div className="bg-white rounded-2xl p-4 shadow-apple border border-navy-900/8">
           <p className="text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">No Dia (Avulsos)</p>
           <p className="text-2xl font-bold text-navy-900 mt-1 tabular-nums">{stats.walkIns}</p>
-          <p className="text-[11px] text-obsidian/55 mt-0.5">Andar Superior</p>
+          <p className="text-[11px] text-obsidian/55 mt-0.5">
+            {unified ? 'Pátio • Ordem chegada' : 'Andar Superior'}
+          </p>
         </div>
 
         <div className="bg-white rounded-2xl p-4 shadow-apple border border-navy-900/8">
@@ -450,12 +475,25 @@ export const AdminPage: React.FC = () => {
 
         <div className="bg-white rounded-2xl p-4 shadow-apple border border-navy-900/8">
           <p className="text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">Menor Espera</p>
-          <p className="text-sm font-bold text-navy-900 mt-1.5 tabular-nums">
-            Inf: {formatWaitDuration(stats.lowerWait)}
-          </p>
-          <p className="text-xs font-semibold text-obsidian/65 tabular-nums">
-            Sup: {formatWaitDuration(stats.upperWait)}
-          </p>
+          {unified ? (
+            <>
+              <p className="text-sm font-bold text-navy-900 mt-1.5 tabular-nums">
+                Prior: {formatWaitDuration(stats.unifiedPriorityWait)}
+              </p>
+              <p className="text-xs font-semibold text-obsidian/65 tabular-nums">
+                Geral: {formatWaitDuration(stats.unifiedGeneralWait)}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-bold text-navy-900 mt-1.5 tabular-nums">
+                Inf: {formatWaitDuration(stats.lowerWait)}
+              </p>
+              <p className="text-xs font-semibold text-obsidian/65 tabular-nums">
+                Sup: {formatWaitDuration(stats.upperWait)}
+              </p>
+            </>
+          )}
         </div>
       </div>
 
@@ -565,8 +603,19 @@ export const AdminPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-3 text-xs text-obsidian/65">
                         {rm && tbl ? (
                           <span>
-                            <strong>{floorLabel(rm.floor)}</strong> • {rm.name} • {tbl.name}
-                            {st.seat_number ? ` • Cadeira ${st.seat_number}` : ' • Na fila'}
+                            <strong>{unified ? rm.name : floorLabel(rm.floor)}</strong>
+                            {!unified && ` • ${rm.name}`} • {tbl.name}
+                            {st.seat_number
+                              ? tbl.seat_count > 1
+                                ? ` • Cadeira ${st.seat_number}`
+                                : ''
+                              : ' • Na fila'}
+                          </span>
+                        ) : st.status === 'waiting' ? (
+                          <span>
+                            <strong>Pátio</strong> • Fila Única (
+                            {Math.max(1, unifiedQueue.findIndex((u) => u.id === st.id) + 1)}º lugar
+                            {st.pre_confirmed || st.priority_boost ? ' • ★ Prioridade' : ''})
                           </span>
                         ) : (
                           <span>Ainda não realizou check-in</span>
@@ -1147,6 +1196,30 @@ export const AdminPage: React.FC = () => {
         <section className="bg-white rounded-3xl p-6 shadow-apple border border-navy-900/8 max-w-2xl space-y-5">
           <h3 className="text-lg font-bold text-navy-900">Configurações do Evento</h3>
 
+          {/* Seletor Reversível de Modo de Operação */}
+          <div className="rounded-2xl bg-surface p-4 border border-navy-900/10 space-y-2.5">
+            <label className="block text-xs font-bold uppercase tracking-wider text-navy-900">
+              Modo de Operação do Evento (Reversível a qualquer momento)
+            </label>
+            <select
+              value={cfgOperationMode}
+              onChange={(e) => setCfgOperationMode(e.target.value as OperationMode)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy-900/15 text-sm font-semibold text-navy-900"
+            >
+              <option value="unified_priority">
+                Pátio Único com Prioridade (Todos no Pátio • Confirmados têm prioridade na fila)
+              </option>
+              <option value="two_floors">
+                Dois Andares (Confirmados → Andar Inferior • Cadastro no Dia → Andar Superior)
+              </option>
+            </select>
+            <p className="text-[11px] text-obsidian/65 leading-relaxed">
+              Alternar entre os modos <strong>não apaga</strong> nenhuma sala, mesa ou aluno cadastrado. No modo{' '}
+              <strong>Pátio Único</strong>, todos os alunos vão para o Pátio por ordem de chegada e confirmados
+              previamente passam na frente na fila de espera.
+            </p>
+          </div>
+
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-obsidian/65 mb-1">Nome do Evento</label>
@@ -1254,6 +1327,7 @@ export const AdminPage: React.FC = () => {
                   session_duration_minutes: cfgDuration,
                   initial_bonus_minutes: cfgBonus,
                   allocation_strategy: cfgStrategy,
+                  operation_mode: cfgOperationMode,
                   teacher_pin: cfgTeacherPin,
                   admin_pin: cfgAdminPin,
                   totem_auto_reset_seconds: cfgTotemReset,

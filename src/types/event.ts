@@ -1,5 +1,7 @@
 export type FloorType = 'lower' | 'upper';
 
+export type OperationMode = 'two_floors' | 'unified_priority';
+
 export type EventStatus = 'pre_start' | 'running';
 
 export type AllocationStrategy = 'balanced' | 'sequential';
@@ -21,6 +23,7 @@ export interface EventSettings {
   session_duration_minutes: number;
   initial_bonus_minutes: number;
   allocation_strategy: AllocationStrategy;
+  operation_mode: OperationMode;
   teacher_pin: string;
   admin_pin: string;
   totem_auto_reset_seconds: number;
@@ -51,6 +54,7 @@ export interface Student {
   class_name: string;
   guardian_name: string;
   pre_confirmed: boolean;
+  priority_boost?: boolean;
   target_floor: FloorType;
   status: StudentStatus;
   table_id: string | null;
@@ -91,4 +95,6 @@ export interface WaitEstimate {
   waitSeconds: number;
   queuePosition: number | null; // 1-based se waiting
   beforeEventStart: boolean;
+  priorityAheadCount?: number;
+  isUnifiedQueue?: boolean;
 }

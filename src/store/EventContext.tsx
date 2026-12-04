@@ -472,6 +472,7 @@ export const EventProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .from('students')
           .update({
             target_floor: updated.target_floor,
+            priority_boost: updated.priority_boost ?? false,
             status: updated.status,
             table_id: updated.table_id,
             seat_number: updated.seat_number,

@@ -1,8 +1,8 @@
 import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { MapPin, Clock, Sparkles, CheckCircle2, ArrowRight, Layers, Armchair } from 'lucide-react';
+import { MapPin, Clock, Sparkles, CheckCircle2, ArrowRight, Layers, Armchair, Info, Star } from 'lucide-react';
 import type { EventSettings, EventTable, Room, Student } from '../types/event';
-import { estimateStudentWait, floorLabel } from '../lib/allocation';
+import { estimateStudentWait, floorLabel, isUnifiedPriorityMode } from '../lib/allocation';
 import { formatWaitDuration } from '../lib/time';
 import { CountdownBadge } from './CountdownBadge';
 
@@ -29,9 +29,12 @@ export const StudentTicketCard: React.FC<StudentTicketCardProps> = ({
   compact = false,
   onOpenLivePass,
 }) => {
+  const unified = isUnifiedPriorityMode(settings);
   const table = tables.find((t) => t.id === student.table_id) ?? null;
-  const room = table ? rooms.find((r) => r.id === table.room_id) ?? null : null;
-  const estimate = estimateStudentWait(student, tables, students, settings, nowMs);
+  const unifiedRoom = rooms.find((r) => r.floor === 'lower' && r.active) ?? rooms[0] ?? null;
+  const room = table ? rooms.find((r) => r.id === table.room_id) ?? null : unified ? unifiedRoom : null;
+  const estimate = estimateStudentWait(student, tables, students, settings, nowMs, rooms);
+  const hasPriority = Boolean(student.pre_confirmed || student.priority_boost);
 
   const liveUrl = `${window.location.origin}/a/${student.code}`;
 
@@ -52,13 +55,22 @@ export const StudentTicketCard: React.FC<StudentTicketCardProps> = ({
                 <span className="px-2.5 py-0.5 rounded-full bg-white/10 font-medium">{student.class_name}</span>
               )}
               <span
-                className={`px-2.5 py-0.5 rounded-full font-medium ${
-                  student.pre_confirmed
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-medium ${
+                  hasPriority
                     ? 'bg-gold-500/20 text-gold-300 border border-gold-400/30'
                     : 'bg-white/10 text-white/85'
                 }`}
               >
-                {student.pre_confirmed ? 'Presença Confirmada' : 'Cadastro no Dia'}
+                {hasPriority && unified && <Star className="w-3 h-3 fill-current" />}
+                <span>
+                  {student.pre_confirmed
+                    ? unified
+                      ? 'Prioridade • Presença Confirmada'
+                      : 'Presença Confirmada'
+                    : student.priority_boost
+                    ? 'Prioridade Especial'
+                    : 'Cadastro no Dia'}
+                </span>
               </span>
               <span className="font-mono text-[11px] text-white/55">#{student.code}</span>
             </div>
@@ -73,10 +85,32 @@ export const StudentTicketCard: React.FC<StudentTicketCardProps> = ({
           <div className="rounded-2xl p-4 gold-gradient text-navy-950 flex items-center gap-3 shadow-gold">
             <CheckCircle2 className="w-6 h-6 shrink-0" />
             <div>
-              <p className="font-bold text-sm">É a sua vez! Cadeira disponível agora.</p>
+              <p className="font-bold text-sm">É a sua vez! Sua mesa está disponível agora.</p>
               <p className="text-xs opacity-90">
-                Dirija-se à {room?.name} • {table?.name} (Cadeira {student.seat_number}). O tempo só começa quando o
-                professor confirmar que o aluno sentou.
+                Dirija-se ao {room?.name ?? 'Pátio'} • <strong>{table?.name}</strong>
+                {table && table.seat_count > 1 && student.seat_number ? ` (Cadeira ${student.seat_number})` : ''}. O
+                tempo só começa quando o professor confirmar que o aluno sentou.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Aviso Transparente de Política de Prioridade na Lista de Espera */}
+        {student.status === 'waiting' && unified && (
+          <div className="rounded-2xl p-4 bg-amber-50/90 border border-amber-300/70 flex items-start gap-3">
+            <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs leading-relaxed text-amber-950">
+              <p className="font-bold text-navy-900">
+                Você está na Fila de Espera ({estimate.queuePosition}º lugar)
+              </p>
+              <p className="mt-1">
+                <strong>Política de prioridade:</strong> alunos que confirmaram presença previamente têm prioridade na
+                fila de espera. Por isso, <strong>a posição e o tempo estimado podem variar</strong> conforme a chegada
+                de novos alunos confirmados.
+              </p>
+              <p className="mt-1 text-amber-900/80">
+                Assim que qualquer mesa do {room?.name ?? 'Pátio'} liberar na sua vez, esta tela avisará automaticamente
+                qual mesa dirigir-se.
               </p>
             </div>
           </div>
@@ -116,38 +150,70 @@ export const StudentTicketCard: React.FC<StudentTicketCardProps> = ({
           </div>
         )}
 
-        {/* Grid de Localização (Andar / Sala / Mesa / Espera) */}
+        {/* Grid de Localização (adaptado ao modo Pátio Único ou 2 Andares) */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
-              <Layers className="w-3.5 h-3.5 text-gold-600" />
-              <span>Andar</span>
-            </div>
-            <p className="text-base font-bold text-navy-900 mt-1">
-              {room ? floorLabel(room.floor) : floorLabel(student.target_floor)}
-            </p>
-          </div>
+          {unified ? (
+            <>
+              <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
+                  <MapPin className="w-3.5 h-3.5 text-gold-600" />
+                  <span>Local</span>
+                </div>
+                <p className="text-base font-bold text-navy-900 mt-1 truncate">{room?.name ?? 'Pátio'}</p>
+              </div>
 
-          <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
-              <MapPin className="w-3.5 h-3.5 text-gold-600" />
-              <span>Sala</span>
-            </div>
-            <p className="text-base font-bold text-navy-900 mt-1 truncate">{room?.name ?? 'A definir'}</p>
-          </div>
+              <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
+                  <Star className="w-3.5 h-3.5 text-gold-600" />
+                  <span>Categoria na Fila</span>
+                </div>
+                <p className="text-base font-bold text-navy-900 mt-1">
+                  {hasPriority ? 'Prioridade' : 'Ordem de Chegada'}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
+                  <Layers className="w-3.5 h-3.5 text-gold-600" />
+                  <span>Andar</span>
+                </div>
+                <p className="text-base font-bold text-navy-900 mt-1">
+                  {room ? floorLabel(room.floor) : floorLabel(student.target_floor)}
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
+                  <MapPin className="w-3.5 h-3.5 text-gold-600" />
+                  <span>Sala</span>
+                </div>
+                <p className="text-base font-bold text-navy-900 mt-1 truncate">{room?.name ?? 'A definir'}</p>
+              </div>
+            </>
+          )}
 
           <div className="rounded-2xl bg-surface p-3.5 border border-navy-900/5">
             <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-obsidian/55 font-semibold">
               <Armchair className="w-3.5 h-3.5 text-gold-600" />
-              <span>Mesa / Lugar</span>
+              <span>Mesa / Posição</span>
             </div>
             <p className="text-base font-bold text-navy-900 mt-1">
-              {table ? table.name : 'A definir'}
-              {student.seat_number ? (
-                <span className="text-gold-600 font-semibold"> • Cad. {student.seat_number}</span>
+              {table ? (
+                <>
+                  {table.name}
+                  {table.seat_count > 1 && student.seat_number && (
+                    <span className="text-gold-600 font-semibold"> • Cad. {student.seat_number}</span>
+                  )}
+                </>
               ) : estimate.queuePosition ? (
-                <span className="text-gold-600 font-semibold"> • {estimate.queuePosition}º da fila</span>
-              ) : null}
+                <span>
+                  Fila Única <span className="text-gold-600 font-semibold">• {estimate.queuePosition}º</span>
+                </span>
+              ) : (
+                'A definir'
+              )}
             </p>
           </div>
 

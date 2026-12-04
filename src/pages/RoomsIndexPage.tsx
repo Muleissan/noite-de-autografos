@@ -1,19 +1,22 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Monitor, Smartphone, Users, Clock, Layers } from 'lucide-react';
+import { Monitor, Smartphone, Users, Clock, Layers, Star } from 'lucide-react';
 import { useEvent } from '../store/EventContext';
+import { getUnifiedWaitingQueue, isUnifiedPriorityMode } from '../lib/allocation';
 import type { FloorType } from '../types/event';
 
 export const RoomsIndexPage: React.FC = () => {
   const { snapshot } = useEvent();
+  const unified = isUnifiedPriorityMode(snapshot.settings);
+  const unifiedQueue = unified ? getUnifiedWaitingQueue(snapshot.students, snapshot.settings) : [];
 
-  const renderFloor = (floor: FloorType, title: string, subtitle: string) => {
+  const renderFloor = (floor: FloorType, title: string, subtitle: string, muted = false) => {
     const rooms = snapshot.rooms
       .filter((r) => r.floor === floor && r.active)
       .sort((a, b) => a.display_order - b.display_order);
 
     return (
-      <section className="space-y-4">
+      <section className={`space-y-4 ${muted ? 'opacity-65' : ''}`}>
         <div className="flex items-center gap-3">
           <div
             className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
@@ -39,9 +42,12 @@ export const RoomsIndexPage: React.FC = () => {
                 tableIds.has(s.table_id) &&
                 (s.status === 'seated' || s.status === 'called' || s.status === 'pre_seated')
             ).length;
-            const waiting = snapshot.students.filter(
-              (s) => s.table_id && tableIds.has(s.table_id) && s.status === 'waiting'
-            ).length;
+            const waiting =
+              unified && floor === 'lower'
+                ? unifiedQueue.length
+                : snapshot.students.filter(
+                    (s) => s.table_id && tableIds.has(s.table_id) && s.status === 'waiting'
+                  ).length;
 
             return (
               <div
@@ -100,15 +106,41 @@ export const RoomsIndexPage: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-10">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">Salas & Telas de Exibição</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl sm:text-3xl font-bold text-navy-900 tracking-tight">Salas & Telas de Exibição</h1>
+          {unified && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold-500/15 text-navy-900 border border-gold-500/40 text-xs font-bold">
+              <Star className="w-3.5 h-3.5 text-gold-600 fill-current" />
+              <span>Modo Pátio Único com Prioridade</span>
+            </span>
+          )}
+        </div>
         <p className="text-sm text-obsidian/65 mt-1">
-          Abra a <strong>Tela da Sala (TV)</strong> no projetor/televisão da sala e use o{' '}
-          <strong>Controle Professor</strong> no celular ou tablet para gerenciar as cadeiras.
+          Abra a <strong>Tela da Sala (TV)</strong> no projetor/televisão para mostrar todas as mesas simultaneamente
+          sem scroll, e use o <strong>Controle Professor</strong> no celular ou tablet para gerenciar as cadeiras.
         </p>
       </div>
 
-      {renderFloor('lower', 'Andar Inferior', 'Destinado aos alunos com presença confirmada previamente')}
-      {renderFloor('upper', 'Andar Superior', 'Destinado aos alunos cadastrados no dia do evento')}
+      {unified ? (
+        <>
+          {renderFloor(
+            'lower',
+            'Espaço Ativo — Pátio (Todos os Alunos)',
+            'Todos os alunos são alocados aqui por ordem de chegada; confirmados têm prioridade na fila de espera.'
+          )}
+          {renderFloor(
+            'upper',
+            'Andar Superior (Pausado no Modo Pátio Único)',
+            'Salas preservadas — você pode reativar a divisão de 2 andares a qualquer momento em Administração → Configurações.',
+            true
+          )}
+        </>
+      ) : (
+        <>
+          {renderFloor('lower', 'Andar Inferior', 'Destinado aos alunos com presença confirmada previamente')}
+          {renderFloor('upper', 'Andar Superior', 'Destinado aos alunos cadastrados no dia do evento')}
+        </>
+      )}
     </div>
   );
 };
