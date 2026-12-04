@@ -20,7 +20,11 @@ import { StudentTicketCard } from '../components/StudentTicketCard';
 import { PinModal } from '../components/PinModal';
 import { useToast } from '../components/ToastProvider';
 
-export const CheckInPage: React.FC = () => {
+interface CheckInPageProps {
+  mobileSelfCheckIn?: boolean;
+}
+
+export const CheckInPage: React.FC<CheckInPageProps> = ({ mobileSelfCheckIn = false }) => {
   const { snapshot, nowMs, checkInOrRegister, totemMode, setTotemMode } = useEvent();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -81,8 +85,14 @@ export const CheckInPage: React.FC = () => {
   };
 
   const handleSelectMatch = (student: Student) => {
-    // Se já está registrado (check-in feito), abre imediatamente o cartão + QR Code sem duplicar!
+    // Se já está registrado (check-in feito):
+    // - No celular do pai (/checkin), vai direto para a tela ao vivo da fila/espera!
+    // - No totem/recepção, abre o cartão + QR Code sem duplicar.
     if (student.status !== 'registered') {
+      if (mobileSelfCheckIn) {
+        navigate(`/a/${student.code}`);
+        return;
+      }
       setSelectedStudentId(student.id);
       setConfirmCandidate(null);
       setShowRegisterForm(false);
@@ -99,15 +109,19 @@ export const CheckInPage: React.FC = () => {
     try {
       const res = await checkInOrRegister({
         studentId: confirmCandidate.id,
-        actor: totemMode ? 'Totem Recepção' : 'Auto-checkin Pais',
+        actor: mobileSelfCheckIn ? 'QR Celular Pais' : totemMode ? 'Totem Recepção' : 'Auto-checkin Pais',
       });
-      setSelectedStudentId(res.student.id);
       setConfirmCandidate(null);
       showToast(
         res.alreadyCheckedIn
-          ? `${res.student.name} já estava registrado — exibindo QR Code.`
+          ? `${res.student.name} já estava registrado — abrindo acompanhamento.`
           : `Chegada confirmada! Mesa alocada para ${res.student.name}.`
       );
+      if (mobileSelfCheckIn) {
+        navigate(`/a/${res.student.code}`);
+        return;
+      }
+      setSelectedStudentId(res.student.id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao confirmar chegada.', 'error');
     } finally {
@@ -132,13 +146,17 @@ export const CheckInPage: React.FC = () => {
       const res = await checkInOrRegister({
         name: clean,
         className: newClass.trim(),
-        actor: totemMode ? 'Totem Recepção' : 'Cadastro Pais',
+        actor: mobileSelfCheckIn ? 'QR Celular Pais' : totemMode ? 'Totem Recepção' : 'Cadastro Pais',
       });
-      setSelectedStudentId(res.student.id);
       setShowRegisterForm(false);
       setNewName('');
       setNewClass('');
       showToast(`Aluno cadastrado e alocado no Andar Superior!`);
+      if (mobileSelfCheckIn) {
+        navigate(`/a/${res.student.code}`);
+        return;
+      }
+      setSelectedStudentId(res.student.id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao cadastrar aluno.', 'error');
     } finally {
@@ -169,8 +187,8 @@ export const CheckInPage: React.FC = () => {
             mesa.
           </p>
 
-          {/* Botão de ativação do Modo Totem (só aparece quando NÃO está no Modo Totem) */}
-          {!totemMode && (
+          {/* Botão de ativação do Modo Totem (nunca aparece na tela mobile dos pais /checkin) */}
+          {!totemMode && !mobileSelfCheckIn && (
             <div className="mt-5 flex justify-center">
               <button
                 type="button"
@@ -516,8 +534,8 @@ export const CheckInPage: React.FC = () => {
           </div>
         )}
 
-        {/* Saída discreta do Modo Totem protegida por PIN da equipe */}
-        {totemMode && (
+        {/* Saída discreta do Modo Totem protegida por PIN da equipe (apenas em totens, nunca no /checkin) */}
+        {totemMode && !mobileSelfCheckIn && (
           <div className="pt-6 flex justify-center">
             <button
               type="button"

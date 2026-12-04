@@ -21,6 +21,7 @@ export const App: React.FC = () => {
             <main className="flex-1">
               <Routes>
                 <Route path="/" element={<CheckInPage />} />
+                <Route path="/checkin" element={<CheckInPage mobileSelfCheckIn />} />
                 <Route path="/a/:code" element={<LivePassPage />} />
                 <Route path="/salas" element={<RoomsIndexPage />} />
                 <Route path="/sala/:roomId" element={<RoomDisplayPage />} />

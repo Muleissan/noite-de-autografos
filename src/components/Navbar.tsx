@@ -15,6 +15,9 @@ export const Navbar: React.FC = () => {
     return null;
   }
 
+  const isParentOnlyRoute = location.pathname.startsWith('/checkin');
+  const hideStaffNav = totemMode || isParentOnlyRoute;
+
   const navItems = [
     { to: '/', label: 'Pais / Check-in', icon: BookOpen },
     { to: '/salas', label: 'Salas & TVs', icon: Monitor },
@@ -25,18 +28,18 @@ export const Navbar: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 glass-light border-b border-navy-900/8 no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-        <Link to="/" className="flex items-center gap-3 group shrink-0">
+        <Link to={isParentOnlyRoute ? '/checkin' : '/'} className="flex items-center gap-3 group shrink-0">
           <div className="w-9 h-9 rounded-xl bg-navy-900 text-gold-400 flex items-center justify-center shadow-apple group-hover:scale-105 transition">
             <Sparkles className="w-4 h-4" />
           </div>
-          <div className={`leading-tight ${totemMode ? 'block' : 'hidden sm:block'}`}>
+          <div className={`leading-tight ${hideStaffNav ? 'block' : 'hidden sm:block'}`}>
             <p className="text-sm font-bold text-navy-900 tracking-tight">{snapshot.settings.event_name}</p>
             <p className="text-[11px] text-obsidian/55 font-medium">{snapshot.settings.event_subtitle}</p>
           </div>
         </Link>
 
-        {/* No Modo Totem, remove totalmente as abas da equipe para os pais focarem apenas no check-in */}
-        {!totemMode && (
+        {/* No Modo Totem ou na rota /checkin (QR Code dos pais), remove totalmente as abas da equipe */}
+        {!hideStaffNav && (
           <nav className="flex items-center gap-1 overflow-x-auto py-1">
             {navItems.map(({ to, label, icon: Icon }) => {
               const active =

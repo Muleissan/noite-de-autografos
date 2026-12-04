@@ -33,11 +33,11 @@ export const LivePassPage: React.FC = () => {
       <div className="navy-gradient text-white px-4 pt-6 pb-16">
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
           <Link
-            to="/"
+            to="/checkin"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white transition"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Voltar ao Início</span>
+            <span>Outro aluno</span>
           </Link>
 
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-gold-300">
@@ -88,7 +88,7 @@ export const LivePassPage: React.FC = () => {
               Pesquise pelo nome do aluno na tela inicial para gerar o cartão novamente.
             </p>
             <Link
-              to="/"
+              to="/checkin"
               className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-navy-900 text-white text-sm font-semibold"
             >
               <ArrowLeft className="w-4 h-4 text-gold-400" />

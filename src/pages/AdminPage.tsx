@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
+import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react';
 import {
   Play,
   RotateCcw,
@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   X,
   Building2,
+  Copy,
 } from 'lucide-react';
 import { useEvent } from '../store/EventContext';
 import {
@@ -224,6 +225,96 @@ export const AdminPage: React.FC = () => {
     a.click();
     URL.revokeObjectURL(url);
     showToast('Relatório CSV exportado com sucesso!');
+  };
+
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const parentCheckInUrl = `${window.location.origin}/checkin`;
+
+  const handleDownloadQrOnly = () => {
+    const canvas = qrCanvasRef.current;
+    if (!canvas) return;
+    const dataUrl = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = 'qrcode-checkin-pais.png';
+    a.click();
+    showToast('QR Code (PNG) baixado com sucesso!');
+  };
+
+  const handleDownloadQrPoster = () => {
+    const qrCanvas = qrCanvasRef.current;
+    if (!qrCanvas) return;
+
+    const width = 1080;
+    const height = 1400;
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+
+    // Fundo claro elegante
+    ctx.fillStyle = '#F5F5F7';
+    ctx.fillRect(0, 0, width, height);
+
+    // Cabeçalho Azul Marinho
+    const grad = ctx.createLinearGradient(0, 0, width, 360);
+    grad.addColorStop(0, '#163056');
+    grad.addColorStop(0.6, '#0A1628');
+    grad.addColorStop(1, '#060E1B');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, 340);
+
+    // Filete dourado
+    ctx.fillStyle = '#C6A15B';
+    ctx.fillRect(0, 336, width, 8);
+
+    // Textos do cabeçalho
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#E8D5A7';
+    ctx.font = '600 28px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    ctx.fillText(snapshot.settings.event_subtitle.toUpperCase(), width / 2, 118);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 62px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    ctx.fillText(snapshot.settings.event_name, width / 2, 198);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = '400 30px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    ctx.fillText('Aponte a câmera do celular para confirmar presença ou cadastrar o aluno', width / 2, 268);
+
+    // Cartão branco do QR Code
+    const cardX = 140;
+    const cardY = 415;
+    const cardW = width - 280;
+    const cardH = 790;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 40);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(10, 22, 40, 0.1)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Desenha QR Code centralizado em alta nitidez
+    const qrSize = 620;
+    ctx.drawImage(qrCanvas, (width - qrSize) / 2, cardY + 55, qrSize, qrSize);
+
+    // Instrução abaixo do QR
+    ctx.fillStyle = '#0A1628';
+    ctx.font = '700 32px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    ctx.fillText('Acompanhe sua mesa e fila ao vivo no celular', width / 2, cardY + 735);
+
+    // Rodapé com URL
+    ctx.fillStyle = '#555B66';
+    ctx.font = '500 26px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    ctx.fillText(parentCheckInUrl.replace(/^https?:\/\//, ''), width / 2, 1305);
+
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = 'cartaz-qrcode-checkin-pais.png';
+    a.click();
+    showToast('Cartaz com QR Code (PNG HD) baixado!');
   };
 
   const openMoveModal = (student: Student) => {
@@ -900,24 +991,79 @@ export const AdminPage: React.FC = () => {
           </div>
 
           <div className="space-y-5">
-            {/* QR Code para imprimir na porta do colégio */}
-            <div className="bg-white rounded-3xl p-6 shadow-apple border border-navy-900/8 flex flex-col sm:flex-row items-center gap-6">
-              <div className="p-4 rounded-2xl border-2 border-navy-900/10 bg-white shrink-0">
-                <QRCodeSVG value={window.location.origin} size={156} fgColor="#0A1628" />
+            {/* QR Code exclusivo dos Pais (/checkin) com download em PNG */}
+            <div className="bg-white rounded-3xl p-6 shadow-apple border border-navy-900/8 space-y-5">
+              <div className="flex flex-col sm:flex-row items-center gap-6">
+                <div className="p-4 rounded-2xl border-2 border-navy-900/10 bg-white shrink-0">
+                  <QRCodeSVG value={parentCheckInUrl} size={168} fgColor="#0A1628" level="M" />
+                  {/* Canvas oculto em alta resolução (1024x1024) para download PNG sem perda */}
+                  <div className="hidden" aria-hidden="true">
+                    <QRCodeCanvas
+                      ref={qrCanvasRef}
+                      value={parentCheckInUrl}
+                      size={1024}
+                      bgColor="#FFFFFF"
+                      fgColor="#0A1628"
+                      level="M"
+                      marginSize={4}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 text-center sm:text-left flex-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gold-500/15 text-gold-600 text-[11px] font-bold uppercase tracking-wider">
+                    Acesso Exclusivo dos Pais
+                  </span>
+                  <h3 className="text-lg font-bold text-navy-900">QR Code de Check-in pelo Celular</h3>
+                  <p className="text-xs text-obsidian/65 leading-relaxed">
+                    Os pais escaneiam para confirmar presença ou cadastrar o filho sem ver as abas da equipe e são
+                    levados automaticamente para a tela de acompanhamento da mesa e fila de espera.
+                  </p>
+                  <p className="text-[11px] font-mono text-navy-900/70 bg-surface px-3 py-1.5 rounded-xl break-all">
+                    {parentCheckInUrl}
+                  </p>
+                </div>
               </div>
-              <div className="space-y-3 text-center sm:text-left">
-                <h3 className="text-lg font-bold text-navy-900">QR Code da Entrada do Evento</h3>
-                <p className="text-xs text-obsidian/65 leading-relaxed">
-                  Imprima ou exiba na recepção para que os pais possam fazer o check-in diretamente pelo próprio
-                  celular, agilizando a fila de chegada.
-                </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-navy-900/8">
+                <button
+                  type="button"
+                  onClick={handleDownloadQrPoster}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 transition shadow-apple"
+                >
+                  <Download className="w-4 h-4 text-gold-400" />
+                  <span>Baixar Cartaz QR (PNG)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadQrOnly}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface hover:bg-navy-900/10 text-navy-900 text-xs font-bold transition"
+                >
+                  <QrCode className="w-4 h-4 text-gold-600" />
+                  <span>Baixar só o QR (PNG)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(parentCheckInUrl);
+                      showToast('Link /checkin copiado!');
+                    } catch {
+                      showToast(parentCheckInUrl, 'info');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface hover:bg-navy-900/10 text-navy-900 text-xs font-semibold transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar link</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-navy-900 text-white text-xs font-semibold hover:bg-navy-800 transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-surface hover:bg-navy-900/10 text-navy-900 text-xs font-semibold transition"
                 >
-                  <Printer className="w-4 h-4 text-gold-400" />
-                  <span>Imprimir QR Code</span>
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir</span>
                 </button>
               </div>
             </div>
